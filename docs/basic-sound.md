@@ -28,13 +28,14 @@ This page is the BASIC programmer's reference.
 | `SNDCLR` | — | Stop, clear every voice, and restore defaults. |
 | `VOL n` | `n` 0–15 | Master volume. `0` mutes all output, `15` is full. |
 | `VOL v,n` | `v` 0–3, `n` 0–255 | Voice `v` volume. `255` is unity; scales the whole voice (attack peaks included). |
-| `WAVE v,w` | `w` 0–4 | Waveform: `0` sine, `1` pulse, `2` saw, `3` triangle, `4` noise. |
+| `WAVE v,w` | `w` 0–248, bits 0–2 clear | Waveform bits: `8` sine, `16` triangle, `32` saw, `64` pulse, `128` noise. Add them to combine (`WAVE 0,80` is pulse AND triangle); `0` silences the voice. |
 | `FREQ v,hz` | `hz` 0–4095 | Pitch in Hz. |
 | `NOTE v,n` | `n` 0–95 | Pitch as a semitone number (see table). Starts a new note: the envelope restarts from its attack and the waveform from its start, even if the voice was already sounding. |
 | `GATE v,g` | `g` 0 or non‑zero | `g<>0` gates the note on (no retrigger); `g=0` releases it. |
 | `ADSR v,a,d,s,r` | each 0–15 | Envelope. `a` attack rate, `d` decay rate, `s` sustain **level**, `r` release rate. Lower rate = faster. `s=0` silent, `s=15` full. |
-| `PULSE v,pw` | `pw` 0–255 | Pulse duty. `128` ≈ square. Affects the pulse waveform only. |
+| `PULSE v,pw` | `pw` 0–255 | Pulse width: the pulse is high from `pw` on, so `128` is square. Affects the pulse waveform only. |
 | `PAN v,p` | `p` −64..63 | Stereo position. `-64` hard left, `0` centre, `63` hard right. |
+| `FILTER c,r,m,v` | `c` 0–20000, `r` 0–255, `m` 0–7, `v` 0–15 | The filter: cutoff `c` in Hz, resonance `r`, mode `m` (`1` low-pass, `2` band-pass, `4` high-pass, added together) and the voices `v` going through it (`1`, `2`, `4`, `8` for voices 0–3, added together; `0` for none). |
 | `TRACK v,s$[,addr]` | music string, optional MIA RAM address 0–16777215 | Compile `s$` into voice `v`'s independent background-sequencer part. `addr` (24-bit) places it anywhere in MIA RAM instead of BASIC's default per-voice address, `$14000 + v × $1000`; a track has no length limit to outgrow. See **Background sequencer** below. |
 | `BAND n` | `n` 0–255 | Master switch: any nonzero `n` starts every voice with a loaded track, `0` stops all four. |
 | `BAND v,n` | `v` 0–3, `n` 0–255 | Per-voice on/off, same `n` meaning. |
@@ -92,7 +93,7 @@ the 6502 anything, unlike a 6502-side player that has to keep parsing and
 timing a string itself.
 
 ```basic
-10 SNDON : WAVE 0,1 : ADSR 0,0,8,12,7
+10 SNDON : WAVE 0,64 : ADSR 0,0,8,12,7
 20 TRACK 0,"T120 L8 O4 C D E F G4 G4 A A A A G2 F F F F E2"
 30 BAND 1
 ```
@@ -115,7 +116,7 @@ voice, plus `W` for the waveform, `|` for a loop point and `&` for ties
 | `.` | After a length, a dot adds half of it; each further dot adds half of what the one before added (`C4..` lasts a quarter, an eighth and a 16th). |
 | `T n` | Tempo, `1`–`255` quarter notes a minute. |
 | `V n` | Voice volume, `0`–`15`, from here on. It writes `VOL v,n×17`, so `V15` is `255`, unity. Without `V`, a track leaves the voice's `VOL v,n` alone. |
-| `W n` | Set the current voice's waveform (`0`–`4`). |
+| `W n` | Set the current voice's waveform, the same bits as `WAVE` (`W64` is pulse). |
 | `&` | Tie: the next note continues the one before `&` instead of starting a new one. With the same pitch it makes one longer note (`C4&C8` lasts a quarter and an eighth); with another pitch it moves there without a new attack (legato, `C8&D8&E8`). With no note before it, or a rest or `\|` before the next note, `&` does nothing. |
 | `\|` | Mark the loop point: everything before it plays once (an intro); everything from it to the end of the string repeats forever once `BAND` starts this voice. No `\|` means the whole string plays once and stops. |
 
@@ -167,12 +168,12 @@ a moment:
 
 ```basic
 10 SNDON
-20 WAVE 0,1 : ADSR 0,0,8,12,7 : TRACK 0,"T120 L8 O4 C D E F | G4 G4 A A A A G2 F F F F E2"
-30 WAVE 1,2 : ADSR 1,0,6,10,6 : TRACK 1,"T120 L4 O2 C G | C G C G C G"
+20 WAVE 0,64 : ADSR 0,0,8,12,7 : TRACK 0,"T120 L8 O4 C D E F | G4 G4 A A A A G2 F F F F E2"
+30 WAVE 1,32 : ADSR 1,0,6,10,6 : TRACK 1,"T120 L4 O2 C G | C G C G C G"
 40 BAND 1
 50 REM ... game loop runs here while both voices loop forever ...
 100 VTAKE 1
-110 WAVE 1,4 : ADSR 1,0,2,0,3 : NOTE 1,24
+110 WAVE 1,128 : ADSR 1,0,2,0,3 : NOTE 1,0
 120 FOR T=1 TO 20 : NEXT
 130 VGIVE 1
 ```
@@ -188,10 +189,10 @@ a running total, not "position within this pass." That's exactly what a
 one-time wait for a specific transition wants:
 
 ```basic
-10 SNDON : WAVE 0,1 : ADSR 0,0,6,10,6 : TRACK 0,"T120 L4 O4 C D E F | G A B > C"
+10 SNDON : WAVE 0,64 : ADSR 0,0,6,10,6 : TRACK 0,"T120 L4 O4 C D E F | G A B > C"
 20 BAND 0,1
 30 IF CUE(0) <> 5 THEN 30      : REM wait for the start of the loop body
-40 WAVE 1,1 : ADSR 1,0,6,10,6 : TRACK 1,"T120 L4 O3 C G"
+40 WAVE 1,64 : ADSR 1,0,6,10,6 : TRACK 1,"T120 L4 O3 C G"
 50 BAND 1,1
 ```
 
@@ -214,7 +215,7 @@ A plain beep — middle C for about a quarter second:
 
 ```basic
 10 SNDON
-20 WAVE 0,1 : ADSR 0,0,8,12,6
+20 WAVE 0,64 : ADSR 0,0,8,12,6
 30 NOTE 0,48
 40 FOR T=1 TO 400 : NEXT
 50 GATE 0,0
@@ -224,8 +225,8 @@ A two‑voice arpeggio, panned apart:
 
 ```basic
 10 SNDON : VOL 12
-20 WAVE 0,2 : ADSR 0,0,6,8,7 : PAN 0,-40
-30 WAVE 1,2 : ADSR 1,0,6,8,7 : PAN 1,40
+20 WAVE 0,32 : ADSR 0,0,6,8,7 : PAN 0,-40
+30 WAVE 1,32 : ADSR 1,0,6,8,7 : PAN 1,40
 40 FOR I=0 TO 23
 50   V = I AND 1
 60   NOTE V, 48 + 4*(I AND 3)
@@ -238,7 +239,7 @@ A noise drum hit:
 
 ```basic
 10 SNDON
-20 WAVE 2,4 : FREQ 2,800 : ADSR 2,0,2,0,3 : VOL 2,220
+20 WAVE 2,128 : FREQ 2,50 : ADSR 2,0,2,0,3 : VOL 2,220
 30 GATE 2,1
 40 FOR T=1 TO 30 : NEXT : GATE 2,0
 ```
@@ -247,12 +248,17 @@ Fade a held pad out with the master volume:
 
 ```basic
 10 SNDON
-20 WAVE 3,0 : ADSR 3,10,8,14,10 : NOTE 3,36
+20 WAVE 3,8 : ADSR 3,10,8,14,10 : NOTE 3,36
 30 FOR V=15 TO 0 STEP -1 : VOL V : FOR T=1 TO 200 : NEXT : NEXT
 40 SNDOFF
 ```
 
 ## Notes and limits
+
+- `SYNC`/`RING` (control bits 2-3, source in voice byte `$0C`) have no
+  statements; programs set them with `MPOKE`. `NOTE` and `GATE` change only
+  the gate and phase bits, so the voice keeps them: `MPOKE $12037,8` makes
+  voice 2's notes ring-modulated until it is cleared.
 
 - `FREQ` tops out just under 4096 Hz. `NOTE` above about `95` exceeds that and
   errors.

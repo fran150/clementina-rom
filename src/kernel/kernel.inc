@@ -57,15 +57,15 @@ VIA_IER_SET         = %10000000
 VIA_T1_RELOAD       = 6250
 CURSOR_BLINK_TICKS  = 80
 
-; Kernel/system-reserved MIA index descriptors. User code must leave $F0-$FF
-; alone while using kernel services. Programs own $00-$4F; MIA owns $50-$EF
+; Kernel/system-reserved MIA index descriptors. User code must leave $F1-$FF
+; alone while using kernel services. Programs own $00-$4F; MIA owns $50-$F0
 ; (docs/memory-map.md section 12; every id in clementina-sdk specs/mia-indexes.json).
-KIDX_SCROLL_NT_SRC   = $F0
-KIDX_SCROLL_NT_DST   = $F1
-KIDX_SCROLL_ATTR_SRC = $F2
-KIDX_SCROLL_ATTR_DST = $F3
-KIDX_MEMORY_SRC      = $F4
-KIDX_MEMORY_DST      = $F5
+KIDX_SCROLL_NT_SRC   = $F1
+KIDX_SCROLL_NT_DST   = $F2
+KIDX_SCROLL_ATTR_SRC = $F3
+KIDX_SCROLL_ATTR_DST = $F4
+KIDX_MEMORY_SRC      = $F5
+KIDX_MEMORY_DST      = $F6
 
 ; MIA split-loads the selected font: ASCII text -> CHR bank 0 plane 0 (primary
 ; overlay bank), graphics/line set -> CHR bank 1 plane 0 (alternate overlay

@@ -1868,13 +1868,18 @@ BASIC_SPRPRI:
 ;   SNDON / SNDOFF / SNDCLR   start / stop / clear+reset the PSG
 ;   VOL n                     master volume, 0-15 (0 mutes)
 ;   VOL v,n                   voice v volume, 0-255 (255 = unity)
-;   WAVE v,w                  waveform: 0 sine 1 pulse 2 saw 3 triangle 4 noise
+;   WAVE v,w                  waveform bits: 8 sine 16 triangle 32 saw 64 pulse
+;                              128 noise, added to combine (bits 0-2 must be 0)
 ;   FREQ v,hz                 pitch in Hz, 0-4095
 ;   NOTE v,n                  pitch as semitone 0-95 (0=C0, 48=C4); gate on+retrig
 ;   GATE v,g                  g<>0 = note-on (no retrigger), g=0 = release
+;                              (NOTE and GATE keep the voice's SYNC and RING)
 ;   ADSR v,a,d,s,r            envelope: attack/decay/sustain/release, nibbles 0-15
 ;   PULSE v,pw                pulse duty 0-255 (affects the pulse waveform only)
 ;   PAN v,p                   stereo position -64..63 (0 = centre)
+;   FILTER c,r,m,v            the filter: cutoff c Hz (0-20000), resonance r
+;                              0-255, mode m (1 low, 2 band, 4 high), voices v
+;                              (bit per voice, 0 = none through it)
 ;
 ; Background music is MIA's own sequencer, not a 6502-side player - see
 ; docs/basic-sound.md and clementina-mia's docs/audio-sequencer.md:
@@ -1938,8 +1943,11 @@ BASIC_VOL:
 
 BASIC_WAVE:
         jsr     snd_arg2                ; A = voice base offset, X = w
-        cpx     #$05
-        jcs     snd_iqerr
+        tay
+        txa
+        and     #MIA_AUDIO_WAVEFORM_RESERVED
+        jne     snd_iqerr
+        tya
         clc
         adc     #MIA_AUDIO_VOICE_WAVEFORM
         jmp     snd_wr1
@@ -1953,18 +1961,41 @@ BASIC_PULSE:
 BASIC_GATE:
         jsr     snd_arg2                ; A = base, X = g
         cpx     #$01
-        ldx     #MIA_AUDIO_CONTROL_GATE               ; g >= 1 -> gate on (no retrigger)
+        ldy     #MIA_AUDIO_CONTROL_GATE ; g >= 1 -> gate on (no retrigger)
         bcs     @wr
-        ldx     #$00                    ; g = 0  -> release
+        ldy     #$00                    ; g = 0  -> release
 @wr:
         clc
         adc     #MIA_AUDIO_VOICE_CONTROL
-        jmp     snd_wr1
+        tax                             ; X = CONTROL's offset
+        php
+        sei
+        jsr     snd_ctl
+        plp
+        rts
+
+; snd_ctl: X = a voice's CONTROL offset in the block, Y = the gate bits to
+; write. Writes CONTROL = Y plus the voice's own SYNC and RING bits, so NOTE
+; and GATE leave modulation as the program set it. Must be called inside an
+; sei fence. Clobbers A and Y; leaves X alone.
+snd_ctl:
+        sty     PLAY_TMP
+        txa
+        jsr     snd_seek
+        lda     IDXB_PORT               ; CONTROL as it is (window B steps past it)
+        and     #(MIA_AUDIO_CONTROL_SYNC | MIA_AUDIO_CONTROL_RING)
+        ora     PLAY_TMP
+        tay
+        txa
+        jsr     snd_seek
+        sty     IDXB_PORT
+        rts
 
 ; NOTE v,n : semitone 0-95 -> FREQ_L/H from the octave-0 table, then CONTROL =
-; 0 and CONTROL = GATE | RESET_PHASE. MIA restarts the envelope only on the
-; gate's rising edge, so dropping the gate first makes every NOTE start a new
-; note from phase 0, even over one still sounding. Voice rides the 6502
+; 0 and CONTROL = GATE | RESET_PHASE, each keeping the voice's SYNC and RING
+; (snd_ctl). MIA restarts the envelope only on the gate's rising edge, so
+; dropping the gate first makes every NOTE start a new note from phase 0, even
+; over one still sounding. Voice rides the 6502
 ; stack across the note expression (safe, like the POKE pattern); the base offset
 ; then rides X through the php/sei fence (snd_seek leaves X alone).
 BASIC_NOTE:
@@ -1993,12 +2024,10 @@ BASIC_NOTE:
         clc
         adc     #MIA_AUDIO_VOICE_CONTROL
         tax                             ; X = CONTROL's offset
-        jsr     snd_seek
-        stz     IDXB_PORT               ; gate off (window B steps past CONTROL)
-        txa
-        jsr     snd_seek
-        lda     #(MIA_AUDIO_CONTROL_GATE | MIA_AUDIO_CONTROL_RESET_PHASE)
-        sta     IDXB_PORT               ; gate on: the envelope restarts
+        ldy     #$00
+        jsr     snd_ctl                 ; gate off
+        ldy     #(MIA_AUDIO_CONTROL_GATE | MIA_AUDIO_CONTROL_RESET_PHASE)
+        jsr     snd_ctl                 ; gate on: the envelope restarts
         plp
         rts
 
@@ -2116,6 +2145,53 @@ BASIC_PAN:
         adc     #MIA_AUDIO_VOICE_PAN
         jmp     snd_wr1
 
+; FILTER cutoff,resonance,mode,voices : the filter block's CUTOFF (Hz, 0 to
+; MIA_AUDIO_FILTER_CUTOFF_MAX), RESONANCE (0-255), MODE (bits 1 low-, 2 band-,
+; 4 high-pass, 0-7) and ROUTE (bit v sends voice v through it, 0-15). Every
+; argument is parsed and checked before the five bytes are written, in order,
+; through window B. MPCAND and PLAY_TMP are TRACK's scratch, free here.
+BASIC_FILTER:
+        jsr     FRMNUM
+        jsr     GETADR                  ; cutoff -> LINNUM (low) / LINNUM+1 (high)
+        lda     LINNUM+1
+        cmp     #>(MIA_AUDIO_FILTER_CUTOFF_MAX + 1)
+        bcc     @cutoff                 ; high byte below the limit's
+        jne     snd_iqerr               ; above it
+        lda     LINNUM
+        cmp     #<(MIA_AUDIO_FILTER_CUTOFF_MAX + 1)
+        jcs     snd_iqerr
+@cutoff:
+        lda     LINNUM
+        sta     MPCAND
+        lda     LINNUM+1
+        sta     MPCAND+1
+        jsr     COMBYTE                 ; X = resonance, any byte
+        stx     MPCAND+2
+        jsr     COMBYTE                 ; X = mode
+        cpx     #$08
+        jcs     snd_iqerr
+        stx     PLAY_TMP
+        jsr     COMBYTE                 ; X = voices
+        cpx     #$10
+        jcs     snd_iqerr
+        stx     PLAY_TMP+1
+        php
+        sei
+        lda     #<(MIA_AUDIO_FILTER_OFFSET - MIA_AUDIO_STATE_OFFSET)
+        jsr     snd_seek                ; -> CUTOFF_L; window B steps through the block
+        lda     MPCAND
+        sta     IDXB_PORT               ; CUTOFF_L
+        lda     MPCAND+1
+        sta     IDXB_PORT               ; CUTOFF_H
+        lda     MPCAND+2
+        sta     IDXB_PORT               ; RESONANCE
+        lda     PLAY_TMP
+        sta     IDXB_PORT               ; MODE
+        lda     PLAY_TMP+1
+        sta     IDXB_PORT               ; ROUTE
+        plp
+        rts
+
 snd_iqerr:
         jmp     IQERR
 
@@ -2150,7 +2226,7 @@ snd_wr1:
         rts
 
 ; snd_seek: bind MIA index window B ($E6, whole audio block) to $12000 + A
-; (A = 0..$4F) and leave it ready for IDXB_PORT reads/writes. Must be called
+; (A = 0..$5F) and leave it ready for IDXB_PORT reads/writes. Must be called
 ; inside an sei fence (it walks CFG_SELECT/CFG_PORT). Clobbers A.
 snd_seek:
         pha
@@ -2500,7 +2576,7 @@ play_oct12:                             ; octave 0..7 -> base semitone
 ;         any number of dots (each adds half the one before).
 ;   R P   rest, same length and dots.            O n   set octave 0-7.
 ;   < >   octave down/up.                         L n   default length 1-64.
-;   T n   tempo, quarter notes a minute 1-255.    W n   waveform 0-4.
+;   T n   tempo, quarter notes a minute 1-255.    W n   waveform bits, as WAVE.
 ;   V n   voice volume 0-15, written as n*17 (15 is VOL v,255, unity).
 ;   &     tie: the next note continues the one before & instead of starting
 ;         a new one (same pitch: a longer note; another pitch: legato).
@@ -2677,8 +2753,9 @@ BASIC_TRACK:
         jmp     @loop
 @wave:
         jsr     trk_num_req
-        cpx     #5
-        jcs     snd_iqerr
+        txa
+        and     #MIA_AUDIO_WAVEFORM_RESERVED
+        jne     snd_iqerr
         txa
         pha
         lda     #MIA_SEQ_OP_SET_WAVE

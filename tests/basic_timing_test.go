@@ -59,7 +59,7 @@ func TestBasicTimingRanges(t *testing.T) {
 
 func TestBasicTimingBackgroundMusic(t *testing.T) {
 	c, step := bootClementinaToPrompt(t)
-	typeLine(c, step, "SNDON:WAVE 0,1:ADSR 0,0,4,10,4")
+	typeLine(c, step, "SNDON:WAVE 0,64:ADSR 0,0,4,10,4")
 	// PLAY is retired: background music is a TRACK on MIA's sequencer. The
 	// emulator only renders audio - and so only advances the sequencer - when
 	// a test drives it, so render samples explicitly (see track_band_test.go).

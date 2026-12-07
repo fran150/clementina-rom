@@ -177,6 +177,23 @@ func TestBasicInputAfterWarmStart(t *testing.T) {
 	require_eq(t, 42, peek(c, 644), "INPUT after a warm start returned to its program")
 }
 
+// TestBasicInputKeepsItsComma reads two items. INPUT stores a comma at
+// INPUTBUFFER-1 ($01FF), saves the program's place in TXPSV, then reads the
+// comma back to start the first item; a save that landed on it would make
+// INPUT ask "??" again.
+func TestBasicInputKeepsItsComma(t *testing.T) {
+	c, step := bootClementinaToPrompt(t)
+	typeLine(c, step, `10 INPUT A,B$`)
+	typeLine(c, step, `20 POKE 644,A:POKE 645,ASC(B$)`)
+	typeLine(c, step, "30 GOTO 30")
+	typeLine(c, step, "RUN")
+	typeLine(c, step, "42,Z")
+	editorTickN(c, step, 500_000)
+	require_eq(t, 42, peek(c, 644), "the number")
+	require_eq(t, 'Z', peek(c, 645), "the string")
+	require_eq(t, ',', peek(c, 0x01FF), "the comma before the buffer")
+}
+
 // TestBasicZeroPageProgramBlock fills the zero page promised to programs,
 // $98-$DF, runs a program that uses strings, floats, INPUT, FOR and GOSUB,
 // then visits WozMon, stores and examines memory there, and quits back to

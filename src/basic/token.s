@@ -281,6 +281,8 @@ MATHTBL:
         ; clementina_extra.s).
         ext_keyword_rts "BANK",    BASIC_BANK
         ext_keyword_rts "BRUN",    BASIC_BRUN
+        ; Appended: the sound filter's settings (clementina_extra.s).
+        ext_keyword_rts "FILTER",  BASIC_FILTER
         end_ext_token_tables
 
 ; ----------------------------------------------------------------------------

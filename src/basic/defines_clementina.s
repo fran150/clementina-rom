@@ -65,6 +65,10 @@ INLIN_MAX        := 80
 ; FIX_LINKS rewrites anyway; INPUTBUFFER-3..-1 must stay above the stack.
 STACK_TOP        := $FC
 .assert STACK_TOP <= <(INPUTBUFFER-4), error, "BASIC stack overlaps the staged line header at INPUTBUFFER-3..-1"
+; INPUT stores its leading comma at INPUTBUFFER-1, saves the program's place
+; in TXPSV, then reads the comma back. In zero page that byte would be another
+; variable's (TXPSV+1 is LINNUM+1), and the save would replace the comma.
+.assert INPUTBUFFER-1 >= $0100, error, "INPUT's leading comma at INPUTBUFFER-1 shares zero page with BASIC's variables"
 SPACE_FOR_GOSUB  := $33
 WIDTH            := 40
 WIDTH2           := 14

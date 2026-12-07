@@ -340,7 +340,7 @@ one (§8). Notable internal routines:
 - `video_init` (`video.s`): through `MIA_VIDEO_INDEX_BANK_SELECT` it picks CHR
   bank 0 for the background, background alt, overlay and sprite layers and
   bank 1 for the overlay alt; it marks banks 0 and 1 as 1bpp with the overlay
-  on plane 0, points the scroll indexes `$F0–$F3` at the overlay, writes
+  on plane 0, points the scroll indexes `$F1–$F4` at the overlay, writes
   backdrop palette 0 color 0, enables video with `MIA_CMD_VIDEO_SET_MODE`,
   turns on the overlay layer and asks for a full refresh. It loads no font and
   no palette: MIA's firmware and the emulator do that when video starts.
@@ -360,7 +360,7 @@ one (§8). Notable internal routines:
 - `set_idxa_addr` / `set_idxa_limit` — write the current/limit address of the
   index selected in window A through the CFG registers.
 - `newline` / `scroll_up` — row advance and DMA-assisted scroll: kernel-reserved
-  indexes `$F0-$F3` copy the overlay nametable and attributes up by one row,
+  indexes `$F1-$F4` copy the overlay nametable and attributes up by one row,
   then the last row is blanked through `$B8/$B9`.
 - `edit_line` / `harvest_line` (`editor.s`) — the screen editor behind
   `KERN_EDITKEY`: ESC commands, glyph modes, Paint mode, and the harvest of the
@@ -412,16 +412,10 @@ moves `TXTTAB` up. Run `make` to see the current split; it prints a line like
 the one for the current build:
 
 ```text
-Built build/kernel.bin (24580 bytes): kernel+wozmon $0400-0x15EF, basic 0x15F0-0x6403, heap 0x6404-$BFFF
+Built build/kernel.bin (24723 bytes): kernel+wozmon $0400-0x15EF, basic 0x15F0-0x6492, heap 0x6493-$BFFF
 ```
 
-That leaves the heap 23,548 bytes (`$6404–$BFFF`).
-
-> **Known issue: avoid `TXTTAB` in about `$39FE–$3AC0`.** `INPUT` misreads its
-> buffer and prompts `??` again when the program text begins in that window.
-> The cause is not found yet; the bug predates the Clementina statements.
-> `TXTTAB` is far above that window, but check again if the image ever shrinks
-> that far.
+That leaves the heap 23,405 bytes (`$6493–$BFFF`).
 
 Bank 0 must stay selected while BASIC is active. The image fits below `$8000`,
 but the heap does not: its upper 16 KiB (program text, variables, arrays and
@@ -691,8 +685,8 @@ There are 256 of them, ids `$00-$FF`. A program binds one to window A or B
 (`IDXA_SELECT`/`IDXB_SELECT`) and then reads or writes MIA RAM through that
 window's data port.
 
-The ids split three ways: `$00-$4F` are the programs', `$50-$EF` are MIA's
-(input, video, SD/FS and audio, in that order) and `$F0-$FF` are the kernel's.
+The ids split three ways: `$00-$4F` are the programs', `$50-$F0` are MIA's
+(input, video, SD/FS and audio, in that order) and `$F1-$FF` are the kernel's.
 Every id with its name and target is in clementina-sdk's
 [`mia-indexes.json`](https://github.com/fran150/clementina-sdk/blob/main/specs/mia-indexes.json).
 
@@ -709,7 +703,7 @@ Rules for programs:
   your windows after calling one.
 - The IRQ handler saves and restores both window selections and `CFG_SELECT`
   (`MIA_CTX` push/pop), so a program's bindings survive interrupts.
-- Never change `$F0-$FF`.
+- Never change `$F1-$FF`.
 
 ### Ids the kernel uses
 
@@ -721,12 +715,12 @@ Rules for programs:
 | `$81` (`MIA_VIDEO_INDEX_LAYER_ENABLE`) | `video_init`: enable the overlay layer | render control `$21` |
 | `$B8` (`MIA_VIDEO_INDEX_OVERLAY_NT`) | Console **write cursor**: bound to window A; positioned per `CURSOR_X/Y` via CFG | overlay nametable cell |
 | `$B9` (`MIA_VIDEO_INDEX_OVERLAY_ATTR`) | Console **attribute cursor**: bound to window A after each tile write | overlay attribute cell |
-| `$F0` (`KIDX_SCROLL_NT_SRC`) | Kernel-reserved scroll DMA source | overlay nametable + 40, limit = overlay nametable end |
-| `$F1` (`KIDX_SCROLL_NT_DST`) | Kernel-reserved scroll DMA destination | overlay nametable base |
-| `$F2` (`KIDX_SCROLL_ATTR_SRC`) | Kernel-reserved scroll DMA source | overlay attributes + 40, limit = overlay attributes end |
-| `$F3` (`KIDX_SCROLL_ATTR_DST`) | Kernel-reserved scroll DMA destination | overlay attributes base |
-| `$F4` (`KIDX_MEMORY_SRC`) | Kernel-reserved source for MIA memory copy, fill and rectangle services (`memory.s`) | any MIA RAM |
-| `$F5` (`KIDX_MEMORY_DST`) | Kernel-reserved destination for the same services | any MIA RAM |
+| `$F1` (`KIDX_SCROLL_NT_SRC`) | Kernel-reserved scroll DMA source | overlay nametable + 40, limit = overlay nametable end |
+| `$F2` (`KIDX_SCROLL_NT_DST`) | Kernel-reserved scroll DMA destination | overlay nametable base |
+| `$F3` (`KIDX_SCROLL_ATTR_SRC`) | Kernel-reserved scroll DMA source | overlay attributes + 40, limit = overlay attributes end |
+| `$F4` (`KIDX_SCROLL_ATTR_DST`) | Kernel-reserved scroll DMA destination | overlay attributes base |
+| `$F5` (`KIDX_MEMORY_SRC`) | Kernel-reserved source for MIA memory copy, fill and rectangle services (`memory.s`) | any MIA RAM |
+| `$F6` (`KIDX_MEMORY_DST`) | Kernel-reserved destination for the same services | any MIA RAM |
 | `$60` (`MIA_INPUT_INDEX_INPUT_STATE`) | `input_read_byte`: re-seeked to `$11000` + offset for each read (BASIC input functions, timing) | input state block |
 | `$E0`, `$E4` | `KERN_LOAD`: SD/FS control block and transfer buffer | SD/FS block |
 

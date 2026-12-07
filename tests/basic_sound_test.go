@@ -4,20 +4,23 @@ import "testing"
 
 // TestBasicTrackNumberRange checks TRACK's music numbers are range-checked
 // before they wrap: they used to be read modulo 256, so T300 played as T44,
-// O256 as O0 and L260 as L4. T0 is outside T's 1-255 too, and lengths are
-// 1-64.
+// O256 as O0 and L260 as L4. T0 is outside T's 1-255 too, lengths are 1-64,
+// and W takes WAVEFORM bits: bits 0-2 must be clear.
 func TestBasicTrackNumberRange(t *testing.T) {
 	for _, tc := range []struct {
 		music string
 		ok    bool
 	}{
-		{"T255 O7 W4 V15 L64 C64", true},
+		{"T255 O7 W248 V15 L64 C64", true},
+		{"W0 C", true},
 		{"T1 L1 C1...", true},
 		{"T300 C", false},
 		{"T256 C", false},
 		{"T0 C", false},
 		{"O256 C", false},
 		{"W260 C", false},
+		{"W4 C", false},
+		{"W9 C", false},
 		{"V16 C", false},
 		{"L260 C", false},
 		{"L65 C", false},
