@@ -5,7 +5,8 @@ import "testing"
 // TestBasicTrackNumberRange checks TRACK's music numbers are range-checked
 // before they wrap: they used to be read modulo 256, so T300 played as T44,
 // O256 as O0 and L260 as L4. T0 is outside T's 1-255 too, lengths are 1-64,
-// and W takes WAVEFORM bits: bits 0-2 must be clear.
+// and W takes WAVEFORM bits: bits 0-2 must be clear. M takes MOD's flags and
+// a source 0-3, and Y FILTER's cutoff 0-20000, resonance and mode 0-7.
 func TestBasicTrackNumberRange(t *testing.T) {
 	for _, tc := range []struct {
 		music string
@@ -29,6 +30,15 @@ func TestBasicTrackNumberRange(t *testing.T) {
 		{"C264", false},
 		{"R0", false},
 		{"R260", false},
+		{"M28 3 Y20000 255 7 C", true},
+		{"M0,0 Y0,0,0 C", true},
+		{"M2 C", false},
+		{"M32 C", false},
+		{"M4 4 C", false},
+		{"Y20001 C", false},
+		{"Y65536 C", false},
+		{"Y500 256 C", false},
+		{"Y500 0 8 C", false},
 	} {
 		t.Run(tc.music, func(t *testing.T) {
 			c, step := bootClementinaToPrompt(t)
@@ -84,5 +94,63 @@ func TestBasicTrackMML(t *testing.T) {
 	require_eq(t, 0x02, peekSeq(c, 1, 24), "REST after the notes")
 	for i, want := range []int{0x06, 255, 0x06, 0, 0x06, 136, 0x01} {
 		require_eq(t, want, peekSeq(c, 3, uint32(i)), "V15 V0 V8 as SET_VOL 255, 0 and 136, then the note")
+	}
+}
+
+// TestBasicCueKeepsStatusIndexParked checks CUE leaves the voice's sequencer
+// status index where PLAYING and the next CUE expect it. Selecting an index
+// doesn't move it, so CUE once read two of the three bytes and left it on
+// SEQ_STATUS: PLAYING then read 0 for a running track, and CUE returned 1,
+// then 256, for a note index of 0.
+func TestBasicCueKeepsStatusIndexParked(t *testing.T) {
+	c, step := bootClementinaToPrompt(t)
+	typeLine(c, step, `10 TRACK 0,"C1"`)
+	typeLine(c, step, "20 BAND 0,1")
+	typeLine(c, step, "30 POKE 752,PLAYING(0)")
+	typeLine(c, step, "40 POKE 753,CUE(0)")
+	typeLine(c, step, "50 POKE 754,PLAYING(0)")
+	typeLine(c, step, "60 POKE 755,CUE(0)")
+	typeLine(c, step, "70 POKE 756,CUE(0) AND 255")
+	typeLine(c, step, "80 GOTO 80")
+	typeLine(c, step, "RUN")
+	editorTickN(c, step, 2_000_000)
+
+	require_eq(t, 1, peek(c, 752), "PLAYING(0) after BAND")
+	require_eq(t, 1, peek(c, 754), "PLAYING(0) after a CUE(0)")
+	cue := peek(c, 753)
+	require_eq(t, int(cue), peek(c, 755), "a second CUE(0)")
+	require_eq(t, int(cue), peek(c, 756), "a third CUE(0)")
+}
+
+// TestBasicTrackModAndFilter checks M and Y compile to SET_MOD and SET_FILTER.
+// M's left-out source is the voice before the track's; Y's left-out
+// resonance and mode are the last Y's, and 0 and low-pass before any.
+func TestBasicTrackModAndFilter(t *testing.T) {
+	c, step := bootClementinaToPrompt(t)
+	typeLine(c, step, `10 TRACK 2,"M20 Y500,150 C Y2000 M4,0 Y300 0 4 D M0"`)
+	typeLine(c, step, `20 TRACK 0,"M8 Y1000"`)
+	typeLine(c, step, "30 GOTO 30")
+	typeLine(c, step, "RUN")
+	editorTickN(c, step, 3_000_000)
+
+	for _, tc := range []struct {
+		voice, offset uint32
+		want          []int
+		what          string
+	}{
+		{2, 0, []int{0x0A, 20, 1}, "M20: SYNC and the filter, from voice 1"},
+		{2, 3, []int{0x0B, 0xF4, 0x01, 150, 1}, "Y500,150: low-pass"},
+		{2, 8, []int{0x01}, "the C"},
+		{2, 14, []int{0x0B, 0xD0, 0x07, 150, 1}, "Y2000 keeps resonance and mode"},
+		{2, 19, []int{0x0A, 4, 0}, "M4,0"},
+		{2, 22, []int{0x0B, 0x2C, 0x01, 0, 4}, "Y300 0 4"},
+		{2, 27, []int{0x01}, "the D"},
+		{2, 33, []int{0x0A, 0, 1, 0x00}, "M0, then END"},
+		{0, 0, []int{0x0A, 8, 3}, "M8 on voice 0: from voice 3"},
+		{0, 3, []int{0x0B, 0xE8, 0x03, 0, 1, 0x00}, "Y1000 before any other Y, then END"},
+	} {
+		for i, want := range tc.want {
+			require_eq(t, want, peekSeq(c, tc.voice, tc.offset+uint32(i)), tc.what)
+		}
 	}
 }

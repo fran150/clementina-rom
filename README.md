@@ -27,8 +27,9 @@ BASIC `READY.` prompt without clearing the current program.
 - [docs/memory-map.md](docs/memory-map.md) — *Mapping the Clementina*, a
   location-by-location map of the address space, the kernel ABI and the VIA.
 - [docs/basic-sound.md](docs/basic-sound.md) — BASIC sound statements (`SNDON`,
-  `VOL`, `WAVE`, `NOTE`, `FREQ`, `GATE`, `ADSR`, `PULSE`, `PAN`) for MIA's PSG,
-  plus the `TRACK`/`BAND`/`VTAKE`/`VGIVE`/`PLAYING`/`CUE` background sequencer.
+  `VOL`, `WAVE`, `NOTE`, `FREQ`, `GATE`, `ADSR`, `PULSE`, `PAN`, `FILTER`,
+  `MOD`) for MIA's PSG, plus the `TRACK`/`BAND`/`VTAKE`/`VGIVE`/`PLAYING`/`CUE`
+  background sequencer.
 - [BASIC input](docs/basic-input.md) — keyboard, mouse, gamepad and repeat configuration.
 - [BASIC timing](docs/basic-timing.md) — millisecond delays and the 60 Hz TI clock.
 - [BASIC MIA memory](docs/basic-memory.md) — byte access, overlapping copies, and block fills.

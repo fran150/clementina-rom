@@ -1880,6 +1880,8 @@ BASIC_SPRPRI:
 ;   FILTER c,r,m,v            the filter: cutoff c Hz (0-20000), resonance r
 ;                              0-255, mode m (1 low, 2 band, 4 high), voices v
 ;                              (bit per voice, 0 = none through it)
+;   MOD v,m[,s]               voice v's modulation by voice s: m adds 4 sync,
+;                              8 ring, 16 through the filter (0 = none)
 ;
 ; Background music is MIA's own sequencer, not a 6502-side player - see
 ; docs/basic-sound.md and clementina-mia's docs/audio-sequencer.md:
@@ -2192,6 +2194,84 @@ BASIC_FILTER:
         plp
         rts
 
+; MOD v,m[,s] : voice v's modulation, what the sequencer's SET_MOD sets. m adds
+; MIA_AUDIO_CONTROL_SYNC (4), MIA_AUDIO_CONTROL_RING (8) and MIA_SEQ_MOD_FILTER
+; (16, v's bit in the filter's ROUTE); any other bit is ILLEGAL QUANTITY. s is
+; MOD_SOURCE, 0-3; omitted, the voice before v, as after SNDCLR. CONTROL keeps
+; only its gate, so a sounding note carries on without restarting. LINNUM holds
+; v and m across COMBYTE (as ADSR); PLAY_TMP is TRACK's scratch, free here.
+MOD_FLAGS = MIA_AUDIO_CONTROL_SYNC | MIA_AUDIO_CONTROL_RING | MIA_SEQ_MOD_FILTER
+BASIC_MOD:
+        jsr     GETBYT                  ; X = voice
+        cpx     #$04
+        jcs     snd_iqerr
+        stx     LINNUM
+        jsr     COMBYTE                 ; X = flags
+        txa
+        and     #<~MOD_FLAGS
+        jne     snd_iqerr
+        stx     LINNUM+1
+        jsr     CHRGOT
+        cmp     #','
+        bne     @prev
+        jsr     COMBYTE                 ; X = source
+        cpx     #$04
+        jcs     snd_iqerr
+        bra     @write
+@prev:
+        lda     LINNUM
+        dec     a
+        and     #$03
+        tax                             ; the voice before v
+@write:
+        stx     PLAY_TMP
+        lda     LINNUM
+        jsr     snd_voff
+        sta     PLAY_TMP+1              ; v's base offset
+        php
+        sei
+        clc
+        adc     #MIA_AUDIO_VOICE_MOD_SOURCE
+        jsr     snd_seek
+        lda     PLAY_TMP
+        sta     IDXB_PORT               ; MOD_SOURCE
+        lda     PLAY_TMP+1
+        clc
+        adc     #MIA_AUDIO_VOICE_CONTROL
+        tax                             ; X = CONTROL's offset
+        jsr     snd_seek
+        lda     IDXB_PORT               ; CONTROL as it is (window B steps past it)
+        and     #MIA_AUDIO_CONTROL_GATE
+        sta     PLAY_TMP
+        lda     LINNUM+1
+        and     #(MIA_AUDIO_CONTROL_SYNC | MIA_AUDIO_CONTROL_RING)
+        ora     PLAY_TMP
+        tay
+        txa
+        jsr     snd_seek
+        sty     IDXB_PORT               ; CONTROL: the gate, SYNC and RING
+        lda     #<(MIA_AUDIO_FILTER_OFFSET - MIA_AUDIO_STATE_OFFSET + MIA_AUDIO_FILTER_ROUTE)
+        jsr     snd_seek
+        ldx     LINNUM
+        lda     seq_voice_mask,x
+        tay                             ; Y = v's bit
+        eor     #$FF
+        and     IDXB_PORT               ; ROUTE without v
+        sta     PLAY_TMP
+        lda     LINNUM+1
+        and     #MIA_SEQ_MOD_FILTER
+        beq     @route
+        tya
+        ora     PLAY_TMP
+        sta     PLAY_TMP
+@route:
+        lda     #<(MIA_AUDIO_FILTER_OFFSET - MIA_AUDIO_STATE_OFFSET + MIA_AUDIO_FILTER_ROUTE)
+        jsr     snd_seek
+        lda     PLAY_TMP
+        sta     IDXB_PORT               ; ROUTE
+        plp
+        rts
+
 snd_iqerr:
         jmp     IQERR
 
@@ -2298,6 +2378,8 @@ seq_stop_all:
 ; seq_status_seek: X = voice 0-3 -> selects that voice's dedicated sequencer
 ; status index into window B, parked at SEQ_NOTE_INDEX_L. Must be called
 ; inside a php/sei fence (matches snd_seek's own convention). Clobbers A.
+; Selecting an index doesn't move it, so every reader reads all three bytes:
+; the index wraps within them and is parked at SEQ_NOTE_INDEX_L again.
 seq_status_seek:
         txa
         clc
@@ -2411,11 +2493,12 @@ PLAY_OCT        = STYLE_SIDE_BUF + 2    ; current octave 0-7
 PLAY_TEMPO      = STYLE_SIDE_BUF + 3    ; quarter notes per minute, 1-255
 PLAY_LDEF       = STYLE_SIDE_BUF + 4    ; default length, 1-64
 PLAY_DUR        = STYLE_SIDE_BUF + 5    ; note length in 1/TRK_WHOLE notes (16-bit) [5..6]
+PLAY_DIGITS     = STYLE_SIDE_BUF + 7    ; play_num16: nonzero once a digit is read
 PLAY_SEMI       = STYLE_SIDE_BUF + 9    ; scratch: semitone in octave (signed -1..12)
 PLAY_TMP        = STYLE_SIDE_BUF + 10   ; general 16-bit scratch [10..11]
 
 ; TRACK's encoder state and BAND/VTAKE/VGIVE's mask scratch share the same
-; time-shared buffer, offsets 12-38 (PLAY_* above use 0-11; never concurrent -
+; time-shared buffer, offsets 12-40 (PLAY_* above use 0-11; never concurrent -
 ; see the header comment on PLAY_LEN).
 TRK_VOICE       = STYLE_SIDE_BUF + 12   ; voice being defined, 0-3
 TRK_BASE        = STYLE_SIDE_BUF + 13   ; this voice's track base, 24-bit [13..15]
@@ -2432,6 +2515,8 @@ TRK_TIE         = STYLE_SIDE_BUF + 37   ; & state: 0, TRK_TIE_NOTE or TRK_TIE_NE
 TRK_TIE_NOTE    = $01                   ; the last timed event was a note
 TRK_TIE_NEXT    = $02                   ; & seen: the next note emits TIE
 TRK_REM         = STYLE_SIDE_BUF + 38   ; trk_dur_to_samples remainder, carried to the next event
+TRK_RES         = STYLE_SIDE_BUF + 39   ; Y's resonance, kept for a Y that leaves it out
+TRK_FMODE       = STYLE_SIDE_BUF + 40   ; Y's filter mode, kept for a Y that leaves it out
 
 ; play_len_to_dur: X = length 1-64 -> PLAY_DUR = TRK_WHOLE / X.
 play_len_to_dur:
@@ -2511,9 +2596,18 @@ play_getc:                              ; C=0 at end; else C=1 and A = char (con
 ; X = value, C=1 if >= 1 digit was read, else C=0. A value over 255 gives
 ; ILLEGAL QUANTITY (TRACK is its only user). Uses PLAY_TMP.
 play_num:
-        lda     #$00
-        sta     PLAY_TMP               ; accumulator
-        sta     PLAY_TMP+1             ; digit-seen flag
+        jsr     play_num16
+        ldx     PLAY_TMP+1              ; (loads leave C alone)
+        jne     trk_iq                  ; over 255
+        ldx     PLAY_TMP
+        rts
+
+; play_num16: play_num for Y's cutoff: the value is PLAY_TMP (16-bit), and one
+; over 65535 gives ILLEGAL QUANTITY. Returns C as play_num does.
+play_num16:
+        stz     PLAY_TMP                ; accumulator
+        stz     PLAY_TMP+1
+        stz     PLAY_DIGITS
 @l:
         jsr     play_peek
         bcc     @end
@@ -2523,35 +2617,41 @@ play_num:
         bcs     @end
         jsr     play_adv
         and     #$0F
-        pha                            ; [digit]
+        pha                             ; [digit]
+        asl     PLAY_TMP
+        rol     PLAY_TMP+1              ; acc*2
+        jcs     trk_iq
+        lda     PLAY_TMP+1
+        pha                             ; [digit, acc*2 high]
         lda     PLAY_TMP
-        cmp     #26
-        jcs     trk_iq                 ; acc*10 would pass 255
-        asl     a
-        pha                            ; [digit, acc*2]
-        asl     a
-        asl     a                      ; acc*8
-        sta     PLAY_TMP
-        pla                            ; acc*2
-        clc
-        adc     PLAY_TMP              ; acc*10
-        sta     PLAY_TMP
-        pla                            ; digit
+        pha                             ; [digit, acc*2 high, acc*2 low]
+        asl     PLAY_TMP
+        rol     PLAY_TMP+1
+        jcs     trk_iq
+        asl     PLAY_TMP
+        rol     PLAY_TMP+1              ; acc*8
+        jcs     trk_iq
+        pla
         clc
         adc     PLAY_TMP
-        jcs     trk_iq                 ; 256-259
         sta     PLAY_TMP
-        lda     #$01
-        sta     PLAY_TMP+1
-        jmp     @l
-@end:
-        ldx     PLAY_TMP
-        lda     PLAY_TMP+1
-        beq     @none
-        sec
-        rts
-@none:
+        pla
+        adc     PLAY_TMP+1
+        sta     PLAY_TMP+1              ; acc*10
+        jcs     trk_iq
+        pla                             ; digit
         clc
+        adc     PLAY_TMP
+        sta     PLAY_TMP
+        bcc     :+
+        inc     PLAY_TMP+1
+        jeq     trk_iq                  ; 65536-65539
+:       lda     #$01
+        sta     PLAY_DIGITS
+        bra     @l
+@end:
+        lda     PLAY_DIGITS
+        cmp     #$01                    ; C=1 once a digit was read
         rts
 
 play_note_semi:                         ; A B C D E F G -> semitone within octave
@@ -2571,13 +2671,18 @@ play_oct12:                             ; octave 0..7 -> base semitone
 ; live anywhere in MIA RAM - there is no per-track size limit to outgrow.
 ;
 ; The language is MSX BASIC's PLAY MML for one voice, plus W for the waveform,
-; | for the loop point and & for ties:
+; M for modulation, Y for the filter, | for the loop point and & for ties:
 ;   A-G   note, optional #/+ (sharp) or - (flat), optional length 1-64,
 ;         any number of dots (each adds half the one before).
 ;   R P   rest, same length and dots.            O n   set octave 0-7.
 ;   < >   octave down/up.                         L n   default length 1-64.
 ;   T n   tempo, quarter notes a minute 1-255.    W n   waveform bits, as WAVE.
 ;   V n   voice volume 0-15, written as n*17 (15 is VOL v,255, unity).
+;   M m[,s]   modulation, as MOD v,m[,s]: a SET_MOD record.
+;   Y c[,r[,m]]   the filter, as FILTER's first three numbers: a SET_FILTER
+;         record. A left-out resonance or mode is the last Y's; before any,
+;         0 and low-pass. M's and Y's numbers are separated by spaces or
+;         commas.
 ;   &     tie: the next note continues the one before & instead of starting
 ;         a new one (same pitch: a longer note; another pitch: legato).
 ;         Compiles that next note to TIE instead of NOTE. With no note
@@ -2661,6 +2766,9 @@ BASIC_TRACK:
         stz     TRK_HAS_LOOP            ; default: no loop
         stz     TRK_TIE                 ; no note yet for & to tie to
         stz     TRK_REM
+        stz     TRK_RES
+        lda     #MIA_AUDIO_FILTER_MODE_LOW_PASS
+        sta     TRK_FMODE
         lda     #PLAY_OCT_DEF
         sta     PLAY_OCT
         lda     #PLAY_TEMPO_DEF
@@ -2702,6 +2810,10 @@ BASIC_TRACK:
         jeq     @wave
         cmp     #'V'
         jeq     @vol
+        cmp     #'M'
+        jeq     @mod
+        cmp     #'Y'
+        jeq     @filter
         cmp     #'&'
         jeq     @tie
         jmp     SYNERR
@@ -2785,6 +2897,65 @@ BASIC_TRACK:
         jsr     trk_len_ok
         stx     PLAY_LDEF
         jmp     @loop
+@mod:
+        ; TRK_JTMP is the closing JUMP's scratch, free until @finish.
+        jsr     trk_num_req             ; X = flags
+        txa
+        and     #<~MOD_FLAGS
+        jne     trk_iq
+        stx     TRK_JTMP
+        jsr     trk_more                ; X = source
+        bcs     @modsrc
+        lda     TRK_VOICE
+        dec     a
+        and     #$03
+        tax                             ; left out: the voice before this one
+@modsrc:
+        cpx     #4
+        jcs     trk_iq
+        stx     TRK_JTMP+1
+        lda     #MIA_SEQ_OP_SET_MOD
+        jsr     trk_emit
+        lda     TRK_JTMP
+        jsr     trk_emit
+        lda     TRK_JTMP+1
+        jsr     trk_emit
+        jmp     @loop
+@filter:
+        jsr     play_num16              ; PLAY_TMP = cutoff
+        jcc     trk_syn
+        lda     PLAY_TMP+1
+        cmp     #>(MIA_AUDIO_FILTER_CUTOFF_MAX + 1)
+        bcc     @cutoff                 ; high byte below the limit's
+        jne     trk_iq                  ; above it
+        lda     PLAY_TMP
+        cmp     #<(MIA_AUDIO_FILTER_CUTOFF_MAX + 1)
+        jcs     trk_iq
+@cutoff:
+        lda     PLAY_TMP
+        sta     TRK_JTMP
+        lda     PLAY_TMP+1
+        sta     TRK_JTMP+1
+        jsr     trk_more                ; X = resonance
+        bcc     @filteremit
+        stx     TRK_RES
+        jsr     trk_more                ; X = mode
+        bcc     @filteremit
+        cpx     #8
+        jcs     trk_iq
+        stx     TRK_FMODE
+@filteremit:
+        lda     #MIA_SEQ_OP_SET_FILTER
+        jsr     trk_emit
+        lda     TRK_JTMP
+        jsr     trk_emit
+        lda     TRK_JTMP+1
+        jsr     trk_emit
+        lda     TRK_RES
+        jsr     trk_emit
+        lda     TRK_FMODE
+        jsr     trk_emit
+        jmp     @loop
 @finish:
         lda     TRK_HAS_LOOP
         beq     @noloop
@@ -2845,6 +3016,7 @@ trk_num_req:
         jsr     play_num
         jcc     trk_syn
         rts
+
 trk_len_ok:
         cpx     #$00
         beq     @bad
@@ -2853,6 +3025,23 @@ trk_len_ok:
 @bad:
         jmp     trk_iq
 @ok:
+        rts
+
+; trk_more: M's and Y's further numbers. Skips spaces and commas; if a digit
+; follows, reads it as play_num does (X = value, C=1), else C=0.
+trk_more:
+        jsr     play_peek
+        bcc     @none
+        cmp     #' '
+        beq     @skip
+        cmp     #','
+        bne     @num
+@skip:
+        jsr     play_adv
+        bra     trk_more
+@num:
+        jmp     play_num                ; C=0, nothing read, unless a digit is next
+@none:
         rts
 
 ; trk_emit: A = one byte to append to the track buffer at TRK_ADDR, then
@@ -3415,6 +3604,7 @@ BASIC_CUE:
         lda     IDXB_PORT               ; SEQ_NOTE_INDEX_L
         tay                             ; Y = low byte
         lda     IDXB_PORT               ; SEQ_NOTE_INDEX_H -> A = high byte
+        ldx     IDXB_PORT               ; SEQ_STATUS (unused), parking the index
         plp
         stz     VALTYP                  ; numeric, as GIVAYF sets it
         sta     FAC+1                   ; high byte

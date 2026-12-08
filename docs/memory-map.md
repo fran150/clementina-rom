@@ -197,7 +197,7 @@ as `KVARS` in [`src/kernel/kernel.inc`](../src/kernel/kernel.inc).
 | `$03D0` | `EDIT_MODE` | 1 | Glyph mode (`0..2`), used by the editor to map typed `$20-$7E` to alternate tile ranges ([phase5-charset-keyboard.md](phase5-charset-keyboard.md)). |
 | `$03D1` | `EDIT_PAINT` | 1 | Nonzero while Paint mode is active. |
 | `$03D2` | `EDIT_CMD_PENDING` | 1 | Nonzero between `ESC` and its command key. |
-| `$03D3–$03FC` | `STYLE_SIDE_BUF` | 42 | BASIC tokenizer scratch for styled program-literal sidecars ([styled-strings.md](styled-strings.md)). Captures compact literal attribute records before appending them to the stored program line. `$03D3–$03D4` are also reused as a transient LIST line-pointer save, and `$03D3–$03F9` (39 bytes) as `TRACK`'s MML-compile-time state (including its optional explicit-address parse, JUMP-delta scratch, `&` tie state and the tick remainder it carries from note to note) and `BAND`/`VTAKE`/`VGIVE`'s voice-mask scratch (tokenizer and `TRACK`/`BAND`/`VTAKE`/`VGIVE` never run at the same moment). |
+| `$03D3–$03FC` | `STYLE_SIDE_BUF` | 42 | BASIC tokenizer scratch for styled program-literal sidecars ([styled-strings.md](styled-strings.md)). Captures compact literal attribute records before appending them to the stored program line. `$03D3–$03D4` are also reused as a transient LIST line-pointer save, and `$03D3–$03FB` (41 bytes) as `TRACK`'s MML-compile-time state (including its optional explicit-address parse, JUMP-delta scratch, `&` tie state, the tick remainder it carries from note to note and the last `Y`'s resonance and mode) and `BAND`/`VTAKE`/`VGIVE`'s voice-mask scratch (tokenizer and `TRACK`/`BAND`/`VTAKE`/`VGIVE` never run at the same moment). |
 | `$03FD` | `BASIC_DEFAULT_ATTR` | 1 | BASIC default output attribute set by `COLOR`, `FLIPX`, `FLIPY`, and `ALT`. |
 | `$03FE` | `BASIC_STYLE_MASK` | 1 | BASIC style override mask set by `STYLE n`, stored in overlay-attribute bit form (`$0F`, `$10`, `$20`, `$80`). |
 | `$03FF` | `STYLE_BASE_LEN` | 1 | BASIC tokenizer scratch: tokenized line length before any style sidecar is appended. |
@@ -412,10 +412,10 @@ moves `TXTTAB` up. Run `make` to see the current split; it prints a line like
 the one for the current build:
 
 ```text
-Built build/kernel.bin (24723 bytes): kernel+wozmon $0400-0x15EF, basic 0x15F0-0x6492, heap 0x6493-$BFFF
+Built build/kernel.bin (25134 bytes): kernel+wozmon $0400-0x15EF, basic 0x15F0-0x662D, heap 0x662E-$BFFF
 ```
 
-That leaves the heap 23,405 bytes (`$6493–$BFFF`).
+That leaves the heap 22,994 bytes (`$662E–$BFFF`).
 
 Bank 0 must stay selected while BASIC is active. The image fits below `$8000`,
 but the heap does not: its upper 16 KiB (program text, variables, arrays and

@@ -281,8 +281,10 @@ MATHTBL:
         ; clementina_extra.s).
         ext_keyword_rts "BANK",    BASIC_BANK
         ext_keyword_rts "BRUN",    BASIC_BRUN
-        ; Appended: the sound filter's settings (clementina_extra.s).
+        ; Appended: the sound filter's settings and a voice's modulation
+        ; (clementina_extra.s). MOD fills this table's 256 bytes.
         ext_keyword_rts "FILTER",  BASIC_FILTER
+        ext_keyword_rts "MOD",     BASIC_MOD
         end_ext_token_tables
 
 ; ----------------------------------------------------------------------------
