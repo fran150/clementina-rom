@@ -194,6 +194,32 @@ func TestBasicInputKeepsItsComma(t *testing.T) {
 	require_eq(t, ',', peek(c, 0x01FF), "the comma before the buffer")
 }
 
+// TestBasicInputRedoFromStart checks a value INPUT can't read as a number
+// asks again with ?REDO FROM START. With the input buffer outside zero page,
+// INPUT once handed PROCESS_INPUT_LIST INLIN's nonzero Y as its flag, and
+// the error path took it for GET: ?SYNTAX ERROR, and the program stopped.
+func TestBasicInputRedoFromStart(t *testing.T) {
+	c, step := bootClementinaToPrompt(t)
+	vr := c.chips.mia.(videoReader)
+	typeLine(c, step, "10 INPUT A")
+	typeLine(c, step, "20 POKE 644,A")
+	typeLine(c, step, "30 GOTO 30")
+	typeLine(c, step, "RUN")
+	typeLine(c, step, "X")
+	editorTickN(c, step, 500_000)
+	if _, ok := screenContainsRow(vr, "?REDO FROM START"); !ok {
+		dumpScreen(t, vr)
+		t.Fatal("a bad number must ask again with ?REDO FROM START")
+	}
+	if _, bad := screenContainsRow(vr, "?SYNTAX ERROR"); bad {
+		dumpScreen(t, vr)
+		t.Fatal("a bad number stopped the program")
+	}
+	typeLine(c, step, "42")
+	editorTickN(c, step, 500_000)
+	require_eq(t, 42, peek(c, 644), "the number typed after REDO")
+}
+
 // TestBasicZeroPageProgramBlock fills the zero page promised to programs,
 // $98-$DF, runs a program that uses strings, floats, INPUT, FOR and GOSUB,
 // then visits WozMon, stores and examines memory there, and quits back to
@@ -237,4 +263,18 @@ func TestBasicZeroPageProgramBlock(t *testing.T) {
 	for a := 0x98; a <= 0xDF; a++ {
 		require_eq(t, 0xA5, peek(c, uint32(a)), fmt.Sprintf("zero page $%02X written", a))
 	}
+}
+
+// TestWozMonLowercase checks WozMon reads lowercase letters as capitals: hex
+// digits a-f, and q to quit. Before, "2a0: 5c" stored at $0002.
+func TestWozMonLowercase(t *testing.T) {
+	c, step := bootClementinaToPrompt(t)
+	typeLine(c, step, "MON")
+	typeLine(c, step, "2a0: 5c 3f")
+	typeLine(c, step, "q")
+	editorTickN(c, step, 300_000)
+	require_eq(t, 0x5C, peek(c, 0x02A0), "a-f read as hex digits")
+	require_eq(t, 0x3F, peek(c, 0x02A1), "the second byte")
+	typeLine(c, step, "POKE 640,7")
+	require_eq(t, 7, peek(c, 640), "q went back to BASIC")
 }

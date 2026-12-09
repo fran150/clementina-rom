@@ -228,7 +228,7 @@ machine code" below).
 | `$0415` | `KERN_PRBYTE` | `A`=byte | — | Print `A` as two hex digits. |
 | `$0418` | `KERN_PRSTR` | `KPTR`→str | — | Print the `$00`-terminated string at `KPTR` (max 255 bytes). |
 | `$041B` | `KERN_LOAD` | `A`=bank for `$8000-$BFFF`; `C`=0 return, 1 jump; `KPTR`=dest override or 0; `KTMP`=run addr, or 0 for the first byte loaded (jump only) | — (or does not return, with `C`=1) | Stream a PRG file (2-byte address header) straight into CPU RAM, entirely kernel-resident (see §8 and `docs/basic-file.md`) — the destination may overwrite BASIC's own resident code/heap, so it cannot call out to any BASIC-resident routine mid-copy. Any RAM below `$C000` is accepted; bytes at `$8000-$BFFF` go to bank `A`, and a load past `$BFFF` continues in the next bank. A returning load selects the bank that was mapped before; a jump maps bank `A` and enables IRQs. BASIC's `BLOAD`/`BRUN` stage the path (via MIA hardware state, not CPU RAM) and pass `DATA_BANK` in `A`. |
-| `$041E` | `KERN_EDITKEY` | — | `A`=char | Full-screen line editor. Runs the interactive editor (cursor moves, overtype, gap-closing backspace `$08` / delete `$7F`, insert `$94`) on the overlay, harvests the logical line under the cursor on RETURN, and returns it one byte at a time followed by a synthetic final CR. BASIC's `GETLN` uses this for line input and treats bytes returned while `EDIT_STATE` is nonzero as raw source data; `GET` polls `KERN_GETKEY_NB` instead, so it waits without showing the cursor, and a Ctrl-C it reads breaks the program (CONT runs the GET again). |
+| `$041E` | `KERN_EDITKEY` | — | `A`=char | Full-screen line editor. Runs the interactive editor (cursor moves, overtype, gap-closing backspace `$08` / delete `$7F`, insert `$94`) on the overlay, harvests the logical line under the cursor on RETURN, and returns it one byte at a time followed by a synthetic final CR. Ctrl-C gives up the line: `$03` comes back with `EDIT_STATE` still 0 (a `$03` glyph from the line comes back with it nonzero). BASIC's `GETLN` uses this for line input and treats bytes returned while `EDIT_STATE` is nonzero as raw source data, breaks a running `INPUT` on that `$03` and drops the line at the prompt; `GET` polls `KERN_GETKEY_NB` instead, so it waits without showing the cursor, and a Ctrl-C it reads breaks the program (CONT runs the GET again). |
 | `$0421` | `KERN_CHROUT_GLYPH` | `A`=tile | A/X/Y preserved | Write `A` to the console as a raw glyph at the cursor, bypassing control-code handling (so high tiles that collide with codes like `$0D` still draw). |
 | `$0424` | `KERN_WOZMON` | — | (does not return) | Enter the WOZ monitor (`src/monitor/wozmon-clementina.s`). Examine/deposit memory and run code; quit back to BASIC with `Q` (runs `KERN_WARMSTART`). Invoke from BASIC with `MON`; the older `USR` vector method still works. |
 | `$0427` | `KERN_SET_BACKDROP` | `A`=selector | — | Write the backdrop selector to `MIA_VIDEO_INDEX_BACKDROP_COLOR` (IRQ-safe tail call). |
@@ -329,9 +329,9 @@ the segments sit as below; `build/kernel.map` lists them for any build.
 | --- | --- | --- |
 | `JUMPTAB` | `$0400–$044D` | The jump table (§6) |
 | `DIRBUF` | `$044E–$0475` | `DIR_NAME_BUF` (§7.5) |
-| `KERNCODE` | `$0476–$148A` | Kernel code, one translation unit (`kernel.s` includes the other files) |
-| `RODATA` | `$148B–$14F9` | The startup banner: its pen table and text |
-| `WOZCODE` | `$14FA–$15EF` | WozMon |
+| `KERNCODE` | `$0476–$1495` | Kernel code, one translation unit (`kernel.s` includes the other files) |
+| `RODATA` | `$1496–$1504` | The startup banner: its pen table and text |
+| `WOZCODE` | `$1505–$15FC` | WozMon |
 
 All of these sit in the `KERNEL` region of `clementina.cfg`, `$0400–$15FF`;
 `ld65` fails the build if they outgrow it. BASIC starts right after the last
@@ -412,10 +412,10 @@ moves `TXTTAB` up. Run `make` to see the current split; it prints a line like
 the one for the current build:
 
 ```text
-Built build/kernel.bin (25134 bytes): kernel+wozmon $0400-0x15EF, basic 0x15F0-0x662D, heap 0x662E-$BFFF
+Built build/kernel.bin (25173 bytes): kernel+wozmon $0400-0x15FC, basic 0x15FD-0x6654, heap 0x6655-$BFFF
 ```
 
-That leaves the heap 22,994 bytes (`$662E–$BFFF`).
+That leaves the heap 22,955 bytes (`$6655–$BFFF`).
 
 Bank 0 must stay selected while BASIC is active. The image fits below `$8000`,
 but the heap does not: its upper 16 KiB (program text, variables, arrays and

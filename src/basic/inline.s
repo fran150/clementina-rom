@@ -61,10 +61,19 @@ INLINAIM:
     .ifdef CLEMENTINA
         ; MONRDLINE returns already-edited screen bytes. Preserve them verbatim,
         ; including glyph tiles that look like controls/high ASCII; only a CR
-        ; returned after EDIT_STATE drops to idle is the end-of-line marker.
-        cmp     #$0D
-        bne     CLEM_RAW_BYTE
+        ; returned after EDIT_STATE drops to idle is the end-of-line marker,
+        ; and a $03 returned while idle is Ctrl-C giving up the line.
         ldy     EDIT_STATE
+        bne     CLEM_RAW_BYTE
+        cmp     #$0D
+        beq     L2453
+        cmp     #$03
+        bne     CLEM_RAW_BYTE
+        ldy     CURLIN+1        ; Ctrl-C: a running INPUT stops with BREAK;
+        iny                     ; the prompt drops the line, as an empty one
+        jne     CTRL_C_BREAK
+        jsr     seq_stop_all    ; ...and stops the music, as Ctrl-C always does
+        ldx     #$00
         beq     L2453
 CLEM_RAW_BYTE:
         cpx     #INLIN_MAX

@@ -54,6 +54,11 @@ USR              := $000A
 ; line number while it is copied into the program, and $01FF holds INPUT's
 ; leading comma; BASIC's stack stays below them (STACK_TOP).
 INPUTBUFFER      := $0200
+; With the buffer outside zero page, INLIN's pointer to it leaves Y nonzero, so
+; INPUT can't hand PROCESS_INPUT_LIST Y as its $00 flag (msbasic's default):
+; INPUTFLG would be 1 and a bad number would stop with ?SYNTAX ERROR instead of
+; ?REDO FROM START. INPUT loads the $00 itself, as in Commodore BASIC 2.
+CONFIG_NO_READ_Y_IS_ZERO_HACK := 1
 ; Longest line INLIN accepts: the kernel screen editor's logical line
 ; (EDIT_BUF_SIZE in kernel.inc), so a harvested line is never cut short.
 ; EDIT_ATTR_BUF, indexed in parallel with INPUTBUFFER, holds this many bytes.

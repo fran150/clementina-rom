@@ -116,9 +116,11 @@ MONRDKEY:
         jsr KERN_GETKEY_NB
         bcc MONRDKEY
         cmp #$03
-        beq @break
+        beq CTRL_C_BREAK
         rts
-@break:
+; Also INLIN's way out when the screen editor gives up a line on Ctrl-C, so
+; INPUT stops the same way and CONT runs it again.
+CTRL_C_BREAK:
         jsr seq_stop_all        ; as STOP does
         sec                     ; BREAK IN <line>
         jmp CONTROL_C_TYPED
@@ -4133,9 +4135,11 @@ BASIC_BPUT:
 ; 6502-addressed RAM - not MIA RAM, so MIALOAD/MIASAVE's zero-CPU-touching
 ; job cannot be used here) through the same OPEN/BGET#/BPUT#/CLOSE machinery
 ; a BASIC program itself would use. Slot 15 is BASIC file #16 - picked simply
-; because low-numbered handles are the likeliest ones a program has open;
-; LOAD/SAVE make no attempt to coexist with a program's own use of this same
-; slot, and fail with the ordinary "already open" FILE I/O error if it is.
+; because low-numbered handles are the likeliest ones a program has open.
+; BSAVE and the kernel's KERN_LOAD (BLOAD, BRUN) use the same slot, so #16 is
+; the one file number the system reserves. None of them coexists with a
+; program's own use of it: they fail with the ordinary "already open" FILE
+; I/O error.
 LOADSAVE_HANDLE = 15
 LOADSAVE_CHUNK  = 128
 

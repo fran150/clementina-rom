@@ -113,6 +113,12 @@ LE28E:
         jsr     GORESTART
  .endif
 L2351:
+  .ifdef CLEMENTINA
+        ; Direct mode from the prompt on, not just once the line is read: INLIN
+        ; tells the prompt from a running INPUT by it when Ctrl-C gives up a line.
+        ldx     #$FF
+        stx     CURLIN+1
+  .endif
         jsr     INLIN
 .endif
         stx     TXTPTR

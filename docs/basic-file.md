@@ -38,8 +38,8 @@ repo, `docs/sd.md` and `docs/sd-programmer-guide.md`.
 | `CD "path"` | — | Change the current directory. |
 | `DIR` | — | List the current directory. |
 | `DIR "path"` | — | List `path` without changing the current directory. |
-| `MIALOAD "path", addr` | `addr` 0–16777215 | Load a whole file straight into MIA RAM at a raw address, no CPU byte-touching. It stops at the end of the file or of MIA RAM. MIA files are raw bytes with no header, so `addr` is required. |
-| `MIASAVE "path", addr, len` | `addr`, `len` 0–16777215 | Save `len` bytes of MIA RAM starting at `addr` to a file. |
+| `MIALOAD "path", addr` | `addr` 0–16777215 | Load a whole file straight into MIA RAM at a raw address, no CPU byte-touching. It stops at the end of the file or of MIA RAM; an `addr` past MIA RAM gives `FILE I/O ERROR`. MIA files are raw bytes with no header, so `addr` is required. |
+| `MIASAVE "path", addr, len` | `addr`, `len` 0–16777215 | Save `len` bytes of MIA RAM starting at `addr` to a file. A range that runs past MIA RAM gives `FILE I/O ERROR`. |
 | `LOAD "path"` | — | Replace the current program with a saved one and clear variables. Ends at the `READY.` prompt, also when a program runs it (that program stops there). |
 | `SAVE "path"` | — | Save the current program. |
 | `RUN "path"` | — | `LOAD` a saved program and run it from its first line. Works at the prompt and from inside a running program, which it replaces. `RUN` with no argument or a line number works as before. |
@@ -136,9 +136,10 @@ Like `LOAD`, `RUN "path"` keeps `MEMSIZ`, so a memory top lowered with
 `POKE 63/64` and `CLEAR`, and the code `BLOAD`ed above it, are still there when
 the next program starts. Files the program opened stay open.
 
-`LOAD`/`SAVE`/`RUN "path"` use file handle 16 internally to stream the program through the
-same file I/O this whole page describes — close it first if a program has it
-open when calling either.
+`LOAD`/`SAVE`/`RUN "path"`, `BSAVE`, and `BLOAD`/`BRUN` (through `KERN_LOAD`)
+use file handle 16 internally to stream through the same file I/O this whole
+page describes: close it first if a program has it open when calling any of
+them.
 
 ## Loading and running machine code (BANK/BLOAD/BRUN/BSAVE/SYS)
 

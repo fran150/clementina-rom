@@ -62,3 +62,43 @@ func TestBasicGetCtrlCCont(t *testing.T) {
 	require_eq(t, 0, peek(c, 640), "CONT resumed at the GET, not the start of the line")
 	require_eq(t, 'Q', peek(c, 641), "the GET after CONT read the key")
 }
+
+// TestBasicInputCtrlCBreaks checks that Ctrl-C stops a program waiting in
+// INPUT, even with part of a line typed, and that CONT runs the INPUT again.
+// The screen editor gives up the line and BASIC breaks as for GET.
+func TestBasicInputCtrlCBreaks(t *testing.T) {
+	c, step := bootClementinaToPrompt(t)
+	typeLine(c, step, "10 INPUT A:POKE 640,A")
+	typeLine(c, step, "20 GOTO 20")
+	typeLine(c, step, "RUN")
+	editorTickN(c, step, 500_000)
+	injectKeys(c, '1', '2', 0x03)
+	editorTickN(c, step, 500_000)
+	if !strings.Contains(timingScreen(c), "BREAK IN  10") {
+		t.Fatalf("no BREAK IN  10 on screen after Ctrl-C:\n%q", timingScreen(c))
+	}
+	require_eq(t, 0, peek(c, 640), "the half-typed line was not taken")
+	typeLine(c, step, "CONT")
+	editorTickN(c, step, 500_000)
+	typeLine(c, step, "42")
+	editorTickN(c, step, 500_000)
+	require_eq(t, 42, peek(c, 640), "the INPUT after CONT read the number")
+}
+
+// TestBasicPromptCtrlCDropsLine checks that Ctrl-C at the READY prompt drops
+// the line being typed, without a BREAK message and without running it.
+func TestBasicPromptCtrlCDropsLine(t *testing.T) {
+	c, step := bootClementinaToPrompt(t)
+	typeLine(c, step, "10 REM")
+	typeLine(c, step, "RUN")
+	editorTickN(c, step, 300_000)
+	injectKeys(c, []byte("POKE 640,9")...)
+	injectKeys(c, 0x03)
+	editorTickN(c, step, 500_000)
+	require_eq(t, 0, peek(c, 640), "the dropped line ran")
+	if strings.Contains(timingScreen(c), "BREAK") {
+		t.Fatalf("Ctrl-C at the prompt printed BREAK:\n%q", timingScreen(c))
+	}
+	typeLine(c, step, "POKE 641,7")
+	require_eq(t, 7, peek(c, 641), "the next line still runs")
+}

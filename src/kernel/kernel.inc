@@ -104,6 +104,7 @@ CHR_BS              = $08      ; backspace: cursor left one cell and erase
 CHR_LF              = $0A      ; line feed: ignored (CR does the newline)
 CHR_ESC             = $1B      ; editor: ESC command prefix (Phase 5 styling)
 CHR_FF              = $0C      ; form feed: clear screen and home
+CHR_CTRL_C          = $03      ; Ctrl-C: KERN_EDITKEY gives up the line (returns $03, editor idle)
 CHR_CR              = $0D      ; carriage return: newline
 CHR_CRSR_DOWN       = $11      ; cursor down one row
 CHR_HOME            = $13      ; cursor to top-left

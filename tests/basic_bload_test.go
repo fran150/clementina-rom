@@ -141,6 +141,34 @@ func TestBasicBLOADOverrideAddress(t *testing.T) {
 	}
 }
 
+// TestBasicBLOADBesideOpenFiles checks BLOAD works while the program has files
+// #1-#15 open: KERN_LOAD shares file #16's slot with LOAD, SAVE and BSAVE,
+// the one file number the system reserves.
+func TestBasicBLOADBesideOpenFiles(t *testing.T) {
+	dir := t.TempDir()
+	writePRG(t, dir, "D.PRG", 0x0280, []byte{7, 8})
+
+	c, step := bootClementinaToPrompt(t)
+	c.SetMiaSDFolder(dir)
+	for _, l := range []string{
+		"10 FOR I=1 TO 15",
+		`20 OPEN "F"+CHR$(64+I) FOR OUTPUT AS #I`,
+		"30 NEXT",
+		`40 BLOAD "D.PRG"`,
+		"50 POKE 643,42",
+		"60 FOR I=1 TO 15: CLOSE #I: NEXT",
+		"70 GOTO 70",
+	} {
+		typeLine(c, step, l)
+	}
+	typeLine(c, step, "RUN")
+	editorTickN(c, step, 3_000_000)
+
+	require_eq(t, 42, peek(c, 643), "BLOAD failed with files #1-#15 open")
+	require_eq(t, 7, peek(c, 640), "first byte loaded")
+	require_eq(t, 8, peek(c, 641), "second byte loaded")
+}
+
 // TestBasicBLOADOldRunFormRejected checks the old BLOAD path,run,addr form
 // gives SYNTAX ERROR before loading anything.
 func TestBasicBLOADOldRunFormRejected(t *testing.T) {

@@ -67,7 +67,10 @@ BACKSPACE:      DEY             ; Back up text index.
                 BMI GETLINE     ; Beyond start of line, reinitialize.
 NEXTCHAR:       JSR KERN_CHRIN  ; Read a character (blocking).
                 ORA #$80        ; WozMon convention: high bit set.
-                STA IN,Y        ; Add to text buffer.
+                CMP #$E0        ; Lowercase (and {|}~ DEL)?
+                BCC UPPER       ; No.
+                AND #$DF        ; Fold to uppercase: a-f are hex, q quits.
+UPPER:          STA IN,Y        ; Add to text buffer.
                 JSR ECHO        ; Display character.
                 CMP #$8D        ; CR?
                 BNE NOTCR       ; No.
@@ -88,8 +91,6 @@ NEXTITEM:       LDA IN,Y        ; Get character.
                 CMP #'R'+$80    ; "R"?
                 BEQ RUN         ; Yes. Run user program.
                 CMP #'Q'+$80    ; "Q"?
-                BEQ QUIT        ; Yes. Return to BASIC.
-                CMP #'q'+$80    ; "q"?
                 BEQ QUIT        ; Yes. Return to BASIC.
                 STX L           ; $00->L.
                 STX H           ;  and H.

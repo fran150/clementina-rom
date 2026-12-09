@@ -18,12 +18,16 @@
 ; ----------------------------------------------------------------------------
 ; editkey - return the next character of the edited logical line (KERN_EDITKEY).
 ; When idle, runs the interactive editor; then doles the harvested bytes followed
-; by a terminating CR, then returns to idle for the next line.
+; by a terminating CR, then returns to idle for the next line. Ctrl-C while
+; editing gives up the line: $03 comes back with the editor still idle, which
+; a $03 glyph from the line (doled while EDIT_STATE is 1) never does.
 ; ----------------------------------------------------------------------------
 editkey:
         lda EDIT_STATE
         bne @doling
-        jsr edit_line           ; fills EDIT_BUF/EDIT_LEN, EDIT_IDX = 0
+        jsr edit_line           ; fills EDIT_BUF/EDIT_LEN, EDIT_IDX = 0; C=1: Ctrl-C
+        lda #CHR_CTRL_C
+        bcs @rts
         lda #$01
         sta EDIT_STATE
 @doling:
@@ -32,7 +36,7 @@ editkey:
         bcc @dole
         stz EDIT_STATE          ; whole line handed out: emit CR, then go idle
         lda #CHR_CR
-        rts
+@rts:   rts
 @dole:
         ldx EDIT_IDX
         inc EDIT_IDX
@@ -57,6 +61,8 @@ edit_line:
         bne @paint              ; Paint mode: arrows move, SPACE stamps, ESC exits
         cmp #CHR_ESC
         beq @command            ; ESC: styling command prefix (Phase 5)
+        cmp #CHR_CTRL_C
+        beq @break              ; Ctrl-C: give up the line, C=1
         cmp #CHR_CR
         beq @enter
         cmp #CHR_BS
@@ -91,6 +97,10 @@ edit_line:
                                 ; chrout's @cr - resetting the column, advancing one
                                 ; row (below the logical line), and starting a fresh
                                 ; LINE_LINK. A CR here too would drop the cursor twice.
+        clc
+        rts
+@break:
+        sec
         rts
 
 ; ----------------------------------------------------------------------------

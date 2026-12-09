@@ -48,7 +48,7 @@
 .segment "KERNCODE"
 .import mia_fileerr
 
-KLOAD_HANDLE = 14              ; distinct from BASIC's own LOAD/SAVE handle (15)
+KLOAD_HANDLE = 15              ; BASIC's LOAD/SAVE/BSAVE slot (file #16): never open during a load
 KLOAD_CHUNK  = 128
 
 ; MIA's SD/FS names (MIA_SD_*, MIA_FS_*, MIA_CMD_FS_*) come from mia.inc,
