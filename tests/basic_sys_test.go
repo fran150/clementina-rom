@@ -1,6 +1,10 @@
 package clementina
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/fran150/clementina-6502/assets"
+)
 
 // TestBasicSYSReturnsNormally BLOADs (into bank 1, which BASIC never uses) a
 // tiny machine-code routine that writes two known bytes and returns (RTS),
@@ -125,4 +129,22 @@ func TestBasicSYSPrintsAndRaises(t *testing.T) {
 	editorTickN(c, step, 1_000_000)
 	fsRowAfter(t, c, "RUN", " 4660")
 	fsRowAfter(t, c, " 4660", "?DIVISION BY ZERO ERROR IN  30")
+}
+
+// TestBasicPeeksKernelVersion reads KERN_VERSION ($044E), the ROM's version
+// right after the jump table, with PEEK: the image's three bytes, not 0.0.0.
+func TestBasicPeeksKernelVersion(t *testing.T) {
+	c, step := bootClementinaToPrompt(t)
+	typeLine(c, step, "10 FOR I=0 TO 2:POKE 700+I,PEEK(1102+I):NEXT")
+	typeLine(c, step, "20 GOTO 20")
+	typeLine(c, step, "RUN")
+	editorTickN(c, step, 1_000_000)
+
+	version := assets.MiaKernel[0x4E:0x51]
+	for i, b := range version {
+		require_eq(t, int(b), peek(c, uint32(700+i)), "KERN_VERSION byte read with PEEK")
+	}
+	if version[0]|version[1]|version[2] == 0 {
+		t.Fatal("the ROM has no version record at $044E")
+	}
 }

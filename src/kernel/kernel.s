@@ -79,6 +79,8 @@ jumptab_start:
         jmp PTRGET              ; BAS_PTRGET
         jmp ERROR               ; BAS_ERROR
         jmp LINPRT              ; BAS_LINPRT
+        ; KERN_VERSION: three bytes of data, not a call (kernel.inc)
+        .byte KERN_VERSION_MAJOR, KERN_VERSION_MINOR, KERN_VERSION_PATCH
 
 ; Compile-time guard: confirm the table is exactly KERN_JUMPTAB_SIZE bytes
 ; (kernel.inc) - a relative check, independent of where the linker ends up

@@ -132,7 +132,7 @@ CHR_INSERT          = $94      ; editor: open a gap at the cursor (insert space)
 ; resident code becomes a well-bounded, reclaimable region a loaded program
 ; can overwrite once it no longer needs BASIC. See docs/memory-map.md.
 ; ----------------------------------------------------------------------------
-KERN_JUMPTAB_SIZE  = $4E       ; 26 entries x 3 bytes - keep in sync with kernel.s
+KERN_JUMPTAB_SIZE  = $51       ; 27 entries x 3 bytes - keep in sync with kernel.s
 KERN_BASE          = $0400
 KERN_COLDSTART     = KERN_BASE + $00   ; reset entry (MIA points RESET here)
 KERN_WARMSTART     = KERN_BASE + $03   ; re-enter the system
@@ -169,6 +169,14 @@ BAS_PTRGET         = KERN_BASE + $45   ; variable named at TXTPTR -> its value's
                                        ; address in VARPNT, A=low, Y=high
 BAS_ERROR          = KERN_BASE + $48   ; X = error code: print it, back to READY
 BAS_LINPRT         = KERN_BASE + $4B   ; print A=high, X=low as unsigned decimal
+
+; The ROM's version: an entry of three data bytes, not a call, so a program
+; (PEEK($44E) from BASIC) or MIA and the emulator reading kernel.bin can tell
+; which ROM this is. Set these with every ROM tag, vMAJOR.MINOR.PATCH.
+KERN_VERSION       = KERN_BASE + $4E   ; major, minor, patch
+KERN_VERSION_MAJOR = 0
+KERN_VERSION_MINOR = 1
+KERN_VERSION_PATCH = 0
 
 ; ----------------------------------------------------------------------------
 ; MIA clock snapshot ($02F8-$02FF, top of the line-buffer page; see

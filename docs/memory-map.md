@@ -47,8 +47,8 @@ CPU: **65C02S** (the `STZ`, `BRA`, `PHX/PLX`, etc. extensions are available).
 | `$0100–$01FF` | CPU stack (§3) |
 | `$0200–$02FF` | Line input buffers, BASIC's and WozMon's, free bytes for programs, and the clock snapshot (§4) |
 | `$0300–$03FF` | Kernel variables and vectors (§5) |
-| `$0400–$044D` | Kernel jump table, with BASIC's entry points at the end (§6), the first bytes of the loaded image |
-| `$044E–…` | Rest of the image: `DIR_NAME_BUF` (§7.5), kernel+WozMon (§7), then BASIC (§8) |
+| `$0400–$0450` | Kernel jump table, with BASIC's entry points and the ROM version at the end (§6), the first bytes of the loaded image |
+| `$0451–…` | Rest of the image: `DIR_NAME_BUF` (§7.5), kernel+WozMon (§7), then BASIC (§8) |
 | `…–$BFFF` | BASIC's free workspace / heap (§8), filling everything above the image |
 
 The image is anchored at `$0400` and grows upward: the jump table,
@@ -204,16 +204,16 @@ as `KVARS` in [`src/kernel/kernel.inc`](../src/kernel/kernel.inc).
 
 ---
 
-## 6. Kernel jump table (`$0400–$044D`)
+## 6. Kernel jump table (`$0400–$0450`)
 
-The **stable ABI**. Each entry is a 3-byte `JMP`. Callers (BASIC, WozMon, user
-programs) bind to these fixed addresses; the routines behind them may move
-freely.
+The **stable ABI**. Each entry is a 3-byte `JMP`, except `KERN_VERSION`, which
+holds the ROM's version. Callers (BASIC, WozMon, user programs) bind to these
+fixed addresses; the routines behind them may move freely.
 
 The jump table is the first segment in `clementina.cfg`, so it is always the
-bottom 78 bytes of the image, `$0400-$044D`, however large the rest grows.
-The last eight entries, `BAS_*`, lead into BASIC (see "Calling BASIC from
-machine code" below).
+bottom 81 bytes of the image, `$0400-$0450`, however large the rest grows.
+Eight entries, `BAS_*`, lead into BASIC (see "Calling BASIC from machine
+code" below).
 `KERN_BASE` (`kernel.inc`) is the constant `$0400`.
 
 | Addr | Symbol | In | Out | Description |
@@ -244,6 +244,7 @@ machine code" below).
 | `$0445` | `BAS_PTRGET` | `TXTPTR` at a variable name | `VARPNT` (`$4F`), `A` = low, `Y` = high | Find the variable, or create it, and return the address of its value. |
 | `$0448` | `BAS_ERROR` | `X` = error code | (does not return) | Raise a BASIC error: print `?`, its message and ` ERROR` (and ` IN` with the line number in a program), then return to `READY`. The codes are the offsets `ERR_*` in `src/basic/error.s`. |
 | `$044B` | `BAS_LINPRT` | `A` = high, `X` = low | `A`/`X`/`Y` clobbered | Print the 16-bit value as an unsigned decimal, with `PRINT`'s leading space. |
+| `$044E` | `KERN_VERSION` | — | — | Three bytes of data, not a call: the ROM's version as major, minor and patch (`0`, `1`, `0` is ROM 0.1.0). BASIC reads them with `PEEK($44E)`, `PEEK($44F)` and `PEEK($450)`. `KERN_VERSION_MAJOR`, `_MINOR` and `_PATCH` in `kernel.inc` set them, and the repository tags each version `v<major>.<minor>.<patch>`. MIA's start-up line and `status`, and the emulator's `--version`, report the version their `kernel.bin` carries. |
 
 > When you add a kernel call, append a new `JMP` to the table in
 > `src/kernel/kernel.s`, add the `KERN_*` equate in `kernel.inc`, bump
@@ -327,15 +328,16 @@ the segments sit as below; `build/kernel.map` lists them for any build.
 
 | Segment | Range | Holds |
 | --- | --- | --- |
-| `JUMPTAB` | `$0400–$044D` | The jump table (§6) |
-| `DIRBUF` | `$044E–$0475` | `DIR_NAME_BUF` (§7.5) |
-| `KERNCODE` | `$0476–$1495` | Kernel code, one translation unit (`kernel.s` includes the other files) |
-| `RODATA` | `$1496–$1504` | The startup banner: its pen table and text |
-| `WOZCODE` | `$1505–$15FC` | WozMon |
+| `JUMPTAB` | `$0400–$0450` | The jump table (§6) |
+| `DIRBUF` | `$0451–$0478` | `DIR_NAME_BUF` (§7.5) |
+| `KERNCODE` | `$0479–$1498` | Kernel code, one translation unit (`kernel.s` includes the other files) |
+| `RODATA` | `$1499–$1507` | The startup banner: its pen table and text |
+| `WOZCODE` | `$1508–$15FF` | WozMon |
 
 All of these sit in the `KERNEL` region of `clementina.cfg`, `$0400–$15FF`;
-`ld65` fails the build if they outgrow it. BASIC starts right after the last
-one (§8). Notable internal routines:
+`ld65` fails the build if they outgrow it. They fill it to the last byte, so
+a kernel addition needs room made elsewhere in the region first. BASIC starts
+right after the last one (§8). Notable internal routines:
 
 - `video_init` (`video.s`): through `MIA_VIDEO_INDEX_BANK_SELECT` it picks CHR
   bank 0 for the background, background alt, overlay and sprite layers and
@@ -382,7 +384,7 @@ one (§8). Notable internal routines:
 
 ## 7.5. `DIR_NAME_BUF` (right after the jump table)
 
-`DIR_NAME_BUF` (40 bytes, `$044E–$0475`) is a transient scratch buffer `DIR`
+`DIR_NAME_BUF` (40 bytes, `$0451–$0478`) is a transient scratch buffer `DIR`
 (`docs/basic-file.md`) reads one directory entry's name into before printing
 any of it. BASIC declares it in `src/basic/clementina_extra.s`, in the
 `DIRBUF` segment, which `clementina.cfg` places right after the jump table so
@@ -412,10 +414,10 @@ moves `TXTTAB` up. Run `make` to see the current split; it prints a line like
 the one for the current build:
 
 ```text
-Built build/kernel.bin (25173 bytes): kernel+wozmon $0400-0x15FC, basic 0x15FD-0x6654, heap 0x6655-$BFFF
+Built build/kernel.bin (25176 bytes): kernel+wozmon $0400-0x15FF, basic 0x1600-0x6657, heap 0x6658-$BFFF
 ```
 
-That leaves the heap 22,955 bytes (`$6655–$BFFF`).
+That leaves the heap 22,952 bytes (`$6658–$BFFF`).
 
 Bank 0 must stay selected while BASIC is active. The image fits below `$8000`,
 but the heap does not: its upper 16 KiB (program text, variables, arrays and

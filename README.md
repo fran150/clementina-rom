@@ -17,6 +17,16 @@ The kernel and BASIC take MIA's register, command, index and memory names from
 [src/include/mia.inc](src/include/mia.inc), which clementina-sdk generates from
 its specs. Don't edit it here; see [src/include/README.md](src/include/README.md).
 
+## Versions
+
+The ROM's version is three bytes at `$044E` (`KERN_VERSION`: major, minor,
+patch), right after the kernel jump table, so a program reads it with
+`PEEK($44E)`. Each version sets `KERN_VERSION_MAJOR`, `_MINOR` and `_PATCH` in
+[src/kernel/kernel.inc](src/kernel/kernel.inc) and is tagged
+`v<major>.<minor>.<patch>`. The ROM has no release of its own: MIA's firmware
+and the emulator embed `kernel.bin` (`make install-firmware install-emulator`),
+and report the version they carry.
+
 ## Monitor
 
 From BASIC, type `MON` to enter WozMon. From WozMon, type `Q` to return to the
